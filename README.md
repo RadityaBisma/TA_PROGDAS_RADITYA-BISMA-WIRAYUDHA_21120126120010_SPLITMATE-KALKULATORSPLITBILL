@@ -1,6 +1,6 @@
 #SPLITMATE
 
-Aplikasi desktop penghitung pembagian tagihan patungan berbasis Python (Tkinter) dengan konsep Object-Oriented Programming (OOP) dan struktur data Stack.
+Aplikasi desktop penghitung pembagian tagihan patungan berbasis Python (Tkinter).
 
 Cara Menjalankan Program
 1. Buka folder **SplitMate** di VS Code atau terminal.
