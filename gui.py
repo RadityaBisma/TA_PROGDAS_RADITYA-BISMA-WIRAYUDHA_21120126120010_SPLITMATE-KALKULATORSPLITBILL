@@ -13,6 +13,8 @@ from models import (
 )
 from settlement import hitung_laporan_settlement
 
+PLACEHOLDER_RP = "Masukkan dalam Rp"
+
 
 class SplitMateApp:
     def __init__(self, root):
@@ -49,6 +51,52 @@ class SplitMateApp:
             relief="flat",
         )
         style.map("Treeview", background=[("selected", CORAL)], foreground=[("selected", "white")])
+
+    def _pasang_format_rupiah(self, entry):
+        self._set_placeholder_rupiah(entry)
+        entry.bind("<FocusIn>", self._on_focus_in_rupiah)
+        entry.bind("<FocusOut>", self._on_focus_out_rupiah)
+        entry.bind("<KeyRelease>", self._on_ketik_rupiah)
+
+    def _set_placeholder_rupiah(self, entry):
+        entry.delete(0, tk.END)
+        entry.insert(0, PLACEHOLDER_RP)
+        entry.config(fg=MUTED)
+        entry._is_placeholder = True
+
+    def _on_focus_in_rupiah(self, event):
+        widget = event.widget
+        if getattr(widget, "_is_placeholder", False):
+            widget.delete(0, tk.END)
+            widget.config(fg=NAVY)
+            widget._is_placeholder = False
+
+    def _on_focus_out_rupiah(self, event):
+        widget = event.widget
+        angka_str = "".join(filter(str.isdigit, widget.get()))
+        if not angka_str:
+            self._set_placeholder_rupiah(widget)
+
+    def _on_ketik_rupiah(self, event):
+        if event.keysym in ("Left", "Right", "Up", "Down", "Tab", "Shift_L", "Shift_R", "Control_L", "Control_R"):
+            return
+        widget = event.widget
+        if getattr(widget, "_is_placeholder", False):
+            return
+        angka_str = "".join(filter(str.isdigit, widget.get()))
+        widget.delete(0, tk.END)
+        if angka_str:
+            terformat = f"Rp {int(angka_str):,}".replace(",", ".")
+            widget.config(fg=NAVY)
+            widget._is_placeholder = False
+            widget.insert(0, terformat)
+            widget.icursor(tk.END)
+
+    def _ambil_nilai_rupiah(self, entry):
+        if getattr(entry, "_is_placeholder", False):
+            return 0.0
+        angka_str = "".join(filter(str.isdigit, entry.get()))
+        return float(angka_str) if angka_str else 0.0
 
     def _bangun_gui(self):
         header = tk.Frame(self.root, bg=NAVY, pady=12, padx=18)
@@ -131,6 +179,7 @@ class SplitMateApp:
             relief="flat", highlightthickness=1, highlightbackground="#C9C0B1"
         )
         self.entry_nominal.pack(fill=tk.X, pady=(2, 6), ipady=2)
+        self._pasang_format_rupiah(self.entry_nominal)
 
         row_extra = tk.Frame(f_trans, bg=CREAM)
         row_extra.pack(fill=tk.X, pady=(0, 6))
@@ -152,8 +201,8 @@ class SplitMateApp:
             col_diskon, font=("Segoe UI", 10), bg=CREAM_INPUT, fg=NAVY,
             relief="flat", highlightthickness=1, highlightbackground="#C9C0B1"
         )
-        self.entry_diskon.insert(0, "0")
         self.entry_diskon.pack(fill=tk.X, ipady=2)
+        self._pasang_format_rupiah(self.entry_diskon)
 
         tk.Label(f_trans, text="Dibayar Oleh:", bg=CREAM, fg=NAVY, font=("Segoe UI", 9)).pack(anchor="w")
         self.combo_pembayar = ttk.Combobox(f_trans, state="readonly", font=("Segoe UI", 10))
@@ -256,9 +305,10 @@ class SplitMateApp:
         self.nominal_entries.clear()
 
         metode = self.var_metode.get()
-        self.entry_nominal.config(state=tk.DISABLED if metode == "nominal" else tk.NORMAL)
         if metode == "nominal":
-            self.entry_nominal.delete(0, tk.END)
+            self.entry_nominal.config(state=tk.NORMAL)
+            self._set_placeholder_rupiah(self.entry_nominal)
+            self.entry_nominal.config(state=tk.DISABLED)
             for p in self.daftar_peserta:
                 r = tk.Frame(self.frame_opsi, bg=CREAM_INPUT)
                 r.pack(fill=tk.X, pady=1)
@@ -268,15 +318,20 @@ class SplitMateApp:
                     relief="flat", highlightthickness=1, highlightbackground="#C9C0B1"
                 )
                 e.pack(side=tk.RIGHT, fill=tk.X, expand=True)
+                self._pasang_format_rupiah(e)
                 self.nominal_entries[p.get_nama()] = e
-        elif metode == "khusus":
-            for p in self.daftar_peserta:
-                var = tk.BooleanVar(value=True)
-                self.checkbox_vars[p.get_nama()] = var
-                tk.Checkbutton(
-                    self.frame_opsi, text=p.get_nama(), variable=var,
-                    bg=CREAM_INPUT, fg=NAVY, activebackground=CREAM_INPUT
-                ).pack(anchor="w")
+        else:
+            self.entry_nominal.config(state=tk.NORMAL)
+            if getattr(self.entry_nominal, "_is_placeholder", False) or not self.entry_nominal.get().strip():
+                self._set_placeholder_rupiah(self.entry_nominal)
+            if metode == "khusus":
+                for p in self.daftar_peserta:
+                    var = tk.BooleanVar(value=True)
+                    self.checkbox_vars[p.get_nama()] = var
+                    tk.Checkbutton(
+                        self.frame_opsi, text=p.get_nama(), variable=var,
+                        bg=CREAM_INPUT, fg=NAVY, activebackground=CREAM_INPUT
+                    ).pack(anchor="w")
 
     def tambah_pengeluaran(self):
         if len(self.daftar_peserta) < 2:
@@ -292,7 +347,7 @@ class SplitMateApp:
 
         try:
             pajak = float(self.entry_pajak.get().strip() or 0)
-            diskon = float(self.entry_diskon.get().strip() or 0)
+            diskon = self._ambil_nilai_rupiah(self.entry_diskon)
             if pajak < 0 or diskon < 0:
                 raise ValueError
         except ValueError:
@@ -302,24 +357,18 @@ class SplitMateApp:
         if metode == "nominal":
             rincian = {}
             for nama, e in self.nominal_entries.items():
-                try:
-                    val = float(e.get().strip() or 0)
-                    if val < 0:
-                        raise ValueError
-                    rincian[nama] = val
-                except ValueError:
+                val = self._ambil_nilai_rupiah(e)
+                if val < 0:
                     messagebox.showerror("Error", f"Nominal '{nama}' tidak valid!")
                     return
+                rincian[nama] = val
             if sum(rincian.values()) <= 0:
                 messagebox.showwarning("Peringatan", "Isi minimal satu nominal > 0!")
                 return
             transaksi = PengeluaranNominal(ket, rincian, pembayar, pajak, diskon)
         else:
-            try:
-                subtotal = float(self.entry_nominal.get().strip())
-                if subtotal <= 0:
-                    raise ValueError
-            except ValueError:
+            subtotal = self._ambil_nilai_rupiah(self.entry_nominal)
+            if subtotal <= 0:
                 messagebox.showerror("Error", "Subtotal harus angka > 0!")
                 return
 
@@ -340,13 +389,13 @@ class SplitMateApp:
 
     def _reset_form_transaksi(self):
         self.entry_ket.delete(0, tk.END)
-        self.entry_nominal.delete(0, tk.END)
+        if self.var_metode.get() != "nominal":
+            self._set_placeholder_rupiah(self.entry_nominal)
         self.entry_pajak.delete(0, tk.END)
         self.entry_pajak.insert(0, "0")
-        self.entry_diskon.delete(0, tk.END)
-        self.entry_diskon.insert(0, "0")
+        self._set_placeholder_rupiah(self.entry_diskon)
         for e in self.nominal_entries.values():
-            e.delete(0, tk.END)
+            self._set_placeholder_rupiah(e)
 
     def undo_transaksi(self):
         if self.riwayat_stack.is_empty():
